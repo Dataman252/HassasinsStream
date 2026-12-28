@@ -24,6 +24,8 @@ data class ShareStatus(
     val temperatureC: Float = 0f,
     /** True while the phone is warm and seek-bar pictures are paused to cool it down. */
     val previewsPaused: Boolean = false,
+    /** True while another device is playing from this phone, and for a while after. */
+    val streaming: Boolean = false,
     val error: String? = null,
 )
 
@@ -35,6 +37,14 @@ object ShareState {
 
     /** The newest events first: Wi-Fi lost and back, screen off and on, restarts. Kept across restarts. */
     val events = MutableStateFlow<List<ShareEvent>>(emptyList())
+
+    /** Whether the screen may stay on (dimmed) while another device plays from this phone. On unless switched off. */
+    fun keepAwake(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AWAKE, true)
+
+    fun setKeepAwake(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AWAKE, on).apply()
+    }
 
     fun log(context: Context, text: String) {
         val event = ShareEvent(System.currentTimeMillis(), text)
@@ -61,6 +71,7 @@ object ShareState {
 
     private const val PREFS = "share_events"
     private const val KEY = "events"
+    private const val KEY_AWAKE = "keep_awake"
     private const val MAX_EVENTS = 40
 }
 

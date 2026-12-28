@@ -35,6 +35,7 @@ class ShareService : Service() {
     private var discovery: Discovery? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var screenLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -114,6 +115,38 @@ class ShareService : Service() {
         return if (stamp == 0L) 1L else stamp
     }
 
+    /**
+     * Keeps the phone from locking by itself while another device plays from it: once the screen is off,
+     * Android ignores the Wi-Fi lock and slows Wi-Fi down. The screen may dim, and it is let go
+     * ten minutes after the last data was sent, so a paused or finished film does not drain the battery.
+     */
+    private suspend fun keepScreenAwake() {
+        val uid = android.os.Process.myUid()
+        @Suppress("DEPRECATION")
+        val lock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "hassasin:share-screen")
+            .apply { setReferenceCounted(false) }
+        screenLock = lock
+        var sentBefore = android.net.TrafficStats.getUidTxBytes(uid)
+        var lastPlayed = 0L
+        while (true) {
+            delay(5_000)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val sent = android.net.TrafficStats.getUidTxBytes(uid)
+            // Status checks and posters are far smaller than this; video and music are far bigger.
+            if (sent - sentBefore > STREAMING_BYTES) lastPlayed = now
+            sentBefore = sent
+            val streaming = lastPlayed != 0L && now - lastPlayed < AWAKE_AFTER_MS
+            if (streaming != ShareState.status.value.streaming) {
+                ShareState.status.update { it.copy(streaming = streaming) }
+                ShareState.log(applicationContext, if (streaming) "A device started playing" else "Nothing played for 10 minutes")
+            }
+            val wanted = streaming && ShareState.keepAwake(applicationContext)
+            if (wanted && !lock.isHeld) runCatching { lock.acquire() }
+            if (!wanted && lock.isHeld) lock.release()
+        }
+    }
+
     private fun startSharing() {
         val name = deviceName()
         val mediaScanner = MediaScanner(applicationContext, scope).also { scanner = it }
@@ -133,6 +166,8 @@ class ShareService : Service() {
 
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hassasin:share").apply { acquire() }
+        // From Android 14 this lock only works while the screen is on, which is why the screen is
+        // kept awake while a device is playing (see keepScreenAwake).
         @Suppress("DEPRECATION")
         wifiLock = applicationContext.getSystemService(WifiManager::class.java)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "hassasin:share").apply { acquire() }
@@ -146,22 +181,29 @@ class ShareService : Service() {
         scope.launch { runCatching { keys.check(force = true) } }
         scope.launch { mediaScanner.scannedCount.collect { n -> ShareState.status.update { it.copy(scannedFiles = n) } } }
         watchPhone()
+        scope.launch { keepScreenAwake() }
         // Heat and new files: checked quietly in the background.
         scope.launch {
             val power = getSystemService(PowerManager::class.java)
             val storage = Storage(applicationContext)
             var round = 0
+            var changedAt = 0L
             while (isActive) {
                 val temperature = batteryTemperature()
                 val thermal = power.currentThermalStatus
                 val wasPaused = ShareState.status.value.previewsPaused
                 // Pause at 40 °C or when Android reports any heat; carry on only once it is clearly cooler.
-                val paused = if (wasPaused) {
-                    temperature >= 38f || thermal >= PowerManager.THERMAL_STATUS_MODERATE
+                // Each state lasts at least a minute, so a borderline phone does not flip and fill the event log.
+                val now = android.os.SystemClock.elapsedRealtime()
+                val paused = if (changedAt != 0L && now - changedAt < 60_000) {
+                    wasPaused
+                } else if (wasPaused) {
+                    temperature >= 38f || thermal >= PowerManager.THERMAL_STATUS_LIGHT
                 } else {
                     temperature >= 40f || thermal >= PowerManager.THERMAL_STATUS_LIGHT
                 }
                 if (paused != wasPaused) {
+                    changedAt = now
                     ShareState.log(
                         applicationContext,
                         if (paused) "Warm (${"%.0f".format(temperature)} °C): seek-bar pictures paused" else "Cooled down: seek-bar pictures resumed",
@@ -229,6 +271,7 @@ class ShareService : Service() {
         if (running != null) Thread { running.stop() }.start()
         wakeLock?.takeIf { it.isHeld }?.release()
         wifiLock?.takeIf { it.isHeld }?.release()
+        screenLock?.takeIf { it.isHeld }?.release()
         ShareState.status.update { if (it.error != null) it else ShareStatus() }
         super.onDestroy()
     }
@@ -262,6 +305,8 @@ class ShareService : Service() {
         private const val ACTION_STOP = "com.wifistream.sender.STOP"
         private const val CHANNEL_ID = "sharing"
         private const val NOTIFICATION_ID = 1
+        private const val STREAMING_BYTES = 512 * 1024L
+        private const val AWAKE_AFTER_MS = 10 * 60_000L
 
         fun start(context: Context) {
             ShareState.status.update { it.copy(error = null) }

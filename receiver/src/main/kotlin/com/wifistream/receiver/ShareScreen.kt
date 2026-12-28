@@ -349,6 +349,21 @@ private fun LockChecklist(battery: Boolean, onBattery: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Keep sharing when the screen locks", style = MaterialTheme.typography.titleMedium)
+        var awake by remember { mutableStateOf(ShareState.keepAwake(context)) }
+        FocusRow(onClick = {
+            awake = !awake
+            ShareState.setKeepAwake(context, awake)
+        }) {
+            Column(Modifier.weight(1f)) {
+                Text("Keep the screen awake while playing", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Stops this phone from locking by itself while another device plays from it. The screen dims, and can turn off again 10 minutes after playing stops.",
+                    color = Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            GlassSwitch(awake)
+        }
         CheckLine(battery, "Battery: unrestricted", if (battery) null else "Fix", onBattery)
         val makerStep = when {
             "vivo" in maker || "iqoo" in maker -> "vivo: Battery › Background power use › allow, and Autostart on"
