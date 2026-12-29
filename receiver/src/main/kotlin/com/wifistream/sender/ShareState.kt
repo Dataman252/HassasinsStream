@@ -35,6 +35,9 @@ object ShareState {
     /** Changes whenever a media file appears, disappears or is replaced in a shared folder. */
     @Volatile var libraryStamp = 0L
 
+    /** True while the locked phone is being kept from freezing the app (see [StayAwake]). */
+    @Volatile var guarding = false
+
     /** The newest events first: Wi-Fi lost and back, screen off and on, restarts. Kept across restarts. */
     val events = MutableStateFlow<List<ShareEvent>>(emptyList())
 

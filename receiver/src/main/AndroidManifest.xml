@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Turning the screen back on when the phone froze sharing after being locked. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <!-- Equalizer and volume boost. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
@@ -136,7 +138,11 @@
         <service
             android:name="com.wifistream.sender.ShareService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|mediaPlayback" />
+        <!-- The once-a-minute alarm that reaches the app if the phone froze it while sharing. -->
+        <receiver
+            android:name="com.wifistream.sender.StayAwakeReceiver"
+            android:exported="false" />
         <!-- Takes Android's "open with" offer when a USB DAC is plugged in, which grants USB access. -->
         <activity
             android:name=".UsbAttachActivity"

@@ -162,7 +162,7 @@ The app plays everything **without any keys**. Keys add the streaming-app polish
 <details>
 <summary><b>Sharing stops when the phone's screen locks</b></summary>
 
-Since 1.6.1 the sharing phone stays awake (dimmed) while another device plays from it, and may sleep again 10 minutes after playing stops. The switch is **Keep the screen awake while playing** under **Share this device**.
+Since 1.6.1 the sharing phone does not lock by itself while another device plays from it. If you lock it by hand, the app plays silent audio so the phone does not freeze it (vivo does this about 6 minutes after locking), and if it is frozen anyway it turns the screen on by itself. All of this ends 10 minutes after playing stops. The switch is **Keep the phone awake while playing** under **Share this device**.
 
 If sharing still stops, work through the rest of **Keep sharing when the screen locks** on that page. Phone makers (vivo, Samsung, Xiaomi, OPPO) add their own background limits on top of Android's. The **Open** buttons take you to the right page. **Recent events** on the same screen shows exactly when Wi-Fi dropped or the phone slept.
 </details>

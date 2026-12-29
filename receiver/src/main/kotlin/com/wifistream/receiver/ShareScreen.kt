@@ -355,9 +355,9 @@ private fun LockChecklist(battery: Boolean, onBattery: () -> Unit) {
             ShareState.setKeepAwake(context, awake)
         }) {
             Column(Modifier.weight(1f)) {
-                Text("Keep the screen awake while playing", style = MaterialTheme.typography.titleMedium)
+                Text("Keep the phone awake while playing", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Stops this phone from locking by itself while another device plays from it. The screen dims, and can turn off again 10 minutes after playing stops.",
+                    "Stops this phone from locking or falling asleep while another device plays from it. If you lock it yourself and the phone still pauses sharing, the screen turns on by itself. Ends 10 minutes after playing stops.",
                     color = Muted,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -366,7 +366,7 @@ private fun LockChecklist(battery: Boolean, onBattery: () -> Unit) {
         }
         CheckLine(battery, "Battery: unrestricted", if (battery) null else "Fix", onBattery)
         val makerStep = when {
-            "vivo" in maker || "iqoo" in maker -> "vivo: Battery › Background power use › allow, and Autostart on"
+            "vivo" in maker || "iqoo" in maker -> "vivo: Battery › Background power use › Hassasin's Stream › allow"
             "samsung" in maker -> "Samsung: Battery › Never sleeping apps › add Hassasin's Stream"
             "xiaomi" in maker || "redmi" in maker || "poco" in maker -> "Xiaomi: Autostart on, Battery saver › No restrictions"
             "oppo" in maker || "realme" in maker || "oneplus" in maker -> "Battery › Allow background activity and Auto launch"
@@ -401,6 +401,8 @@ private fun CheckLine(ok: Boolean?, text: String, action: String?, onClick: () -
 /** Opens the phone maker's own background or autostart screen, falling back to the app's info page. */
 private fun openMakerSettings(context: Context) {
     val candidates = listOf(
+        // vivo's Battery page, which holds the background power setting (the pages below are gone on newer vivos).
+        Intent().setClassName("com.iqoo.powersaving", "com.iqoo.powersaving.PowerSavingManagerActivity"),
         Intent().setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
         Intent().setClassName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
         Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),

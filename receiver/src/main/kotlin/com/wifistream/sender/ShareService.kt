@@ -36,6 +36,7 @@ class ShareService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var screenLock: PowerManager.WakeLock? = null
+    private var guard: StayAwake? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,7 +48,7 @@ class ShareService : Service() {
         startForeground(
             NOTIFICATION_ID,
             notification("Starting…"),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         if (server == null) {
             ShareState.loadEvents(applicationContext)
@@ -127,11 +128,22 @@ class ShareService : Service() {
             .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "hassasin:share-screen")
             .apply { setReferenceCounted(false) }
         screenLock = lock
+        val power = getSystemService(PowerManager::class.java)
+        val stayAwake = StayAwake(applicationContext).also { guard = it }
         var sentBefore = android.net.TrafficStats.getUidTxBytes(uid)
         var lastPlayed = 0L
+        var lastTick = android.os.SystemClock.elapsedRealtime()
         while (true) {
             delay(5_000)
             val now = android.os.SystemClock.elapsedRealtime()
+            // The CPU is kept awake, so a long gap means the phone maker's battery manager froze the whole app
+            // (vivo's "pem_freezer" does this about 6 minutes after locking). Only a lit screen stops it for good.
+            val gap = now - lastTick
+            if (gap > FROZEN_MS) {
+                val woken = stayAwake.on && !power.isInteractive && stayAwake.wakeScreen()
+                ShareState.log(applicationContext, "This phone froze the app for ${gap / 1000} s" + if (woken) ": screen turned on to carry on" else "")
+            }
+            lastTick = now
             val sent = android.net.TrafficStats.getUidTxBytes(uid)
             // Status checks and posters are far smaller than this; video and music are far bigger.
             if (sent - sentBefore > STREAMING_BYTES) lastPlayed = now
@@ -144,6 +156,12 @@ class ShareService : Service() {
             val wanted = streaming && ShareState.keepAwake(applicationContext)
             if (wanted && !lock.isHeld) runCatching { lock.acquire() }
             if (!wanted && lock.isHeld) lock.release()
+            // Locked by hand while a device plays: keep the phone from freezing the app.
+            val guarding = wanted && !power.isInteractive
+            if (guarding != stayAwake.on) {
+                ShareState.guarding = guarding
+                if (guarding) stayAwake.start() else stayAwake.stop()
+            }
         }
     }
 
@@ -272,6 +290,8 @@ class ShareService : Service() {
         wakeLock?.takeIf { it.isHeld }?.release()
         wifiLock?.takeIf { it.isHeld }?.release()
         screenLock?.takeIf { it.isHeld }?.release()
+        ShareState.guarding = false
+        guard?.stop()
         ShareState.status.update { if (it.error != null) it else ShareStatus() }
         super.onDestroy()
     }
@@ -307,6 +327,7 @@ class ShareService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val STREAMING_BYTES = 512 * 1024L
         private const val AWAKE_AFTER_MS = 10 * 60_000L
+        private const val FROZEN_MS = 30_000L
 
         fun start(context: Context) {
             ShareState.status.update { it.copy(error = null) }
